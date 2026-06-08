@@ -94,6 +94,11 @@ impl Rcc {
                 self.cr().write(|w| unsafe { w.hsidiv().bits(div_bits) });
                 (freq.Hz(), 0b000)
             }
+            #[cfg(feature = "stm32c071")]
+            SysClockSrc::HSI_USB48 => {
+                self.enable_hsiusb48();
+                (48.MHz(), 0b010)
+            }
         };
 
         let sys_freq = sys_clk.raw();
@@ -142,6 +147,12 @@ impl Rcc {
     pub(crate) fn enable_hsi(&self) {
         self.cr().modify(|_, w| w.hsion().set_bit());
         while self.cr().read().hsirdy().bit_is_clear() {}
+    }
+
+    #[cfg(feature = "stm32c071")]
+    pub(crate) fn enable_hsiusb48(&self) {
+        self.cr().modify(|_, w| w.hsiusb48on().set_bit());
+        while self.cr().read().hsiusb48rdy().bit_is_clear() {}
     }
 
     pub(crate) fn enable_hse(&self, bypass: bool) {

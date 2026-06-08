@@ -19,6 +19,8 @@ pub enum Prescaler {
 pub enum SysClockSrc {
     LSI,
     HSI(Prescaler),
+    #[cfg(feature = "stm32c071")]
+    HSI_USB48,
     HSE(Hertz),
     HSE_BYPASS(Hertz),
     LSE(Hertz),
@@ -72,6 +74,11 @@ impl Config {
 
     pub fn hsi(psc: Prescaler) -> Self {
         Config::default().clock_src(SysClockSrc::HSI(psc))
+    }
+
+    #[cfg(feature = "stm32c071")]
+    pub fn hsi_usb48() -> Self {
+        Config::default().clock_src(SysClockSrc::HSI_USB48)
     }
 
     pub fn lsi() -> Self {
