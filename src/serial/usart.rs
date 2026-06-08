@@ -181,15 +181,10 @@ pub trait SerialExt<USART> {
 
 impl<USART> fmt::Write for Serial<USART>
 where
-    Serial<USART>: hal::serial::Write<u8>,
+    Tx<USART>: hal::serial::Write<u8>,
 {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        let _ = s
-            .as_bytes()
-            .iter()
-            .map(|c| block!(self.write(*c)))
-            .next_back();
-        Ok(())
+        self.tx.write_str(s)
     }
 }
 
@@ -198,12 +193,9 @@ where
     Tx<USART>: hal::serial::Write<u8>,
 {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        let _ = s
-            .as_bytes()
-            .iter()
-            .map(|c| block!(self.write(*c)))
-            .next_back();
-        Ok(())
+        s.bytes()
+            .try_for_each(|c| block!(self.write(c)))
+            .map_err(|_| fmt::Error)
     }
 }
 
@@ -266,6 +258,13 @@ macro_rules! uart_shared {
                 let usart = unsafe { &(*$USARTX::ptr()) };
                 usart.isr().read().rxfne().bit_is_set()
             }
+
+            /// Return true if the rx register is full (and can be read)
+            /// NOTE: when FIFO is disabled, this function should always return `false`.
+            pub fn is_rxff(&self) -> bool {
+                let usart = unsafe { &(*$USARTX::ptr()) };
+                usart.isr().read().rxff().bit_is_set()
+            }
         }
 
         impl hal::serial::Read<u8> for Rx<$USARTX> {
@@ -319,9 +318,16 @@ macro_rules! uart_shared {
             }
 
             /// Return true if the tx register is empty (and can accept data)
+            /// NOTE: when FIFO is disabled, this function should always return `false`.
             pub fn is_txfe(&self) -> bool {
                 let usart = unsafe { &(*$USARTX::ptr()) };
                 usart.isr().read().txfe().bit_is_set()
+            }
+
+            /// Return true if the tx register is not full (and can accept data)
+            pub fn is_txfnf(&self) -> bool {
+                let usart = unsafe { &(*$USARTX::ptr()) };
+                usart.isr().read().txfnf().bit_is_set()
             }
         }
 
@@ -339,7 +345,8 @@ macro_rules! uart_shared {
 
             fn write(&mut self, byte: u8) -> nb::Result<(), Self::Error> {
                 let usart = unsafe { &(*$USARTX::ptr()) };
-                if usart.isr().read().txfe().bit_is_set() {
+                // The TXFNF bit is equivalent to the TXE bit; the TXFE bit has no equivalent when FIFO is disabled
+                if usart.isr().read().txfnf().bit_is_set() {
                     usart.tdr().write(|w| unsafe { w.bits(byte as u32) });
                     Ok(())
                 } else {
@@ -403,7 +410,7 @@ macro_rules! uart {
                 let div = (clk_mul * clk) / bdr;
                 usart.brr().write(|w| unsafe { w.bits(div as u32) });
 
-                // usart.cr1.reset();
+                usart.cr1().reset();
                 usart.cr2().reset();
                 usart.cr3().reset();
 
@@ -432,9 +439,7 @@ macro_rules! uart {
                 });
 
                 usart.cr1().modify(|_, w| {
-                    w.ue()
-                        .bit(true)
-                        .te()
+                    w.te()
                         .bit(true)
                         .re()
                         .bit(true)
@@ -451,6 +456,9 @@ macro_rules! uart {
                 });
 
                 usart.cr3().write(|w| w.dem().bit(PINS::DRIVER_ENABLE));
+
+                // Enable UART after all other settings have been made; as per RM0490
+                usart.cr1().modify(|_, w| w.ue().set_bit());
 
                 // Enable pins
                 pins.setup();
