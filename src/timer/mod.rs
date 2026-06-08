@@ -268,3 +268,8 @@ timers! {
     TIM16: (tim16, cnt),
     TIM17: (tim17, cnt),
 }
+
+#[cfg(feature = "stm32c071")]
+timers! {
+    TIM2: (tim2, cnt),
+}
